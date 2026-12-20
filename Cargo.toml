@@ -1,0 +1,16 @@
+[package]
+name = "healthcheck-pc"
+version = "0.4.0"
+edition = "2021"
+description = "Cross-platform (Windows & macOS) CMD/Terminal per-component Desktop & Laptop health check tool"
+
+[dependencies]
+crossterm = "0.28"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+codegen-units = 1

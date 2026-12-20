@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PC Health Check — Offline Hardware Suite</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#0f172a;color:#e2e8f0}
+  header{background:#1e293b;padding:14px 20px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;border-bottom:1px solid #334155}
+  header h1{margin:0;font-size:17px;margin-right:auto}
+  button{background:#2563eb;color:#fff;border:none;padding:9px 14px;border-radius:8px;cursor:pointer;font-weight:600}
+  button.sec{background:#334155}
+  button.active{background:#16a34a}
+  button.lang{background:#475569}
+  main{max-width:1100px;margin:20px auto;padding:0 16px}
+  .panel{display:none;background:#1e293b;border-radius:12px;padding:20px;border:1px solid #334155}
+  .panel.show{display:block}
+  #screenOverlay{position:fixed;inset:0;display:none;z-index:9999;cursor:pointer;align-items:flex-end;justify-content:center;padding:20px}
+  #screenHint{background:rgba(0,0,0,.6);color:#fff;padding:8px 14px;border-radius:8px;font-size:13px}
+  .kb-row{display:flex;gap:4px;margin-bottom:4px;flex-wrap:nowrap}
+  .key{min-width:40px;height:40px;background:#0f172a;border:1px solid #475569;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:11px;padding:0 6px;user-select:none}
+  .key.w2{min-width:74px}.key.w3{min-width:96px}.key.space{min-width:260px}
+  .key.hit{background:#15803d;border-color:#4ade80;color:#fff}
+  .key.down{background:#eab308;color:#111}
+  .key.chatter{background:#b91c1c;border-color:#f87171;color:#fff}
+  .stat{display:flex;gap:16px;flex-wrap:wrap;margin:10px 0;font-size:14px}
+  .stat span{background:#0f172a;padding:6px 12px;border-radius:8px;border:1px solid #334155}
+  video,canvas{background:#020617;border-radius:10px;border:1px solid #334155;max-width:100%}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="appTitle">PC Health Check — Offline Hardware Suite</h1>
+  <button class="tab active" id="tabScreen" onclick="showTab('screen',this)">1. Display &amp; Hz</button>
+  <button class="tab sec" id="tabKbd" onclick="showTab('kbd',this)">2. Keyboard &amp; Chatter</button>
+  <button class="tab sec" id="tabMedia" onclick="showTab('media',this)">3. Camera &amp; Mic</button>
+  <button class="tab sec" id="tabPad" onclick="showTab('pad',this)">4. Mouse / Touchpad</button>
+  <button class="tab sec" id="tabGpu" onclick="showTab('gpu',this)">5. GPU Stress (WebGL2)</button>
+  <button class="lang" id="langBtn" onclick="toggleLang()">EN / VI</button>
+</header>
+<main>
+  <section id="screen" class="panel show">
+    <h2 id="scrTitle">Dead Pixel, Backlight Bleed &amp; Live Refresh Rate (Hz)</h2>
+    <div class="stat">
+      <span><span id="lblRes">Resolution</span>: <strong id="resInfo">-</strong></span>
+      <span><span id="lblHz">Measured Refresh Rate</span>: <strong id="hzInfo">Measuring...</strong></span>
+      <span>DPR: <strong id="dprInfo">-</strong></span>
+    </div>
+    <p id="scrDesc">Click below to enter Fullscreen 7-color patterns (Black, White, Red, Green, Blue, 50% Gray, Gradient). Click or press any key to advance, ESC to exit.</p>
+    <button id="btnStartScr" onclick="startScreenTest()">Start Fullscreen Display Test</button>
+  </section>
+
+  <section id="kbd" class="panel">
+    <h2 id="kbdTitle">Full Keyboard Layout &amp; Key Chatter (&lt; 35ms) Detector</h2>
+    <div class="stat">
+      <span><span id="lblLastKey">Last Key</span>: <strong id="lastKey">-</strong></span>
+      <span><span id="lblHit">Keys Tested</span>: <strong id="hitCount">0</strong></span>
+      <span>Key Chatter (&lt;35ms): <strong id="chatterCount" style="color:#f87171">0</strong></span>
+    </div>
+    <div id="kbWrap"></div>
+    <div style="margin-top:10px"><button class="sec" id="btnResetKb" onclick="resetKb()">Reset Keyboard</button></div>
+  </section>
+
+  <section id="media" class="panel">
+    <h2 id="medTitle">Camera Resolution &amp; Microphone Waveform / Loopback</h2>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+      <button id="btnCam" onclick="startCam()">Start Camera</button>
+      <button id="btnMic" onclick="startMic()">Start Mic Waveform</button>
+      <button class="sec" id="btnRec" onclick="recordMic()">Record 3s &amp; Playback</button>
+      <button class="sec" id="btnStop" onclick="stopMedia()">Stop Camera / Mic</button>
+    </div>
+    <div class="stat"><span id="camInfo">Camera: idle</span><span id="micInfo">Microphone: idle</span></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px">
+      <video id="camVideo" autoplay playsinline muted style="width:100%;height:260px"></video>
+      <div>
+        <canvas id="micCanvas" width="480" height="180" style="width:100%"></canvas>
+        <audio id="micPlay" controls style="width:100%;margin-top:8px"></audio>
+      </div>
+    </div>
+  </section>
+
+  <section id="pad" class="panel">
+    <h2 id="padTitle">Mouse / Touchpad Tracking, Buttons &amp; Scroll</h2>
+    <div class="stat">
+      <span>Left: <strong id="cLeft">0</strong></span>
+      <span>Right: <strong id="cRight">0</strong></span>
+      <span>Middle: <strong id="cMid">0</strong></span>
+      <span>Scroll X/Y: <strong id="cWheel">0 / 0</strong></span>
+      <button class="sec" id="btnClearPad" onclick="clearPad()">Clear Canvas</button>
+    </div>
+    <canvas id="padCanvas" width="960" height="340" style="width:100%;touch-action:none"></canvas>
+  </section>
+
+  <section id="gpu" class="panel">
+    <h2 id="gpuTitle">GPU Shader Stress Test (WebGL2 — Cross-Vendor Stability &amp; FPS)</h2>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+      <button id="btnGpu15" onclick="startGpuStress(15)">Start 15s GPU Stress</button>
+      <button class="sec" id="btnGpu60" onclick="startGpuStress(60)">Start 60s Heavy Stress</button>
+      <button class="sec" id="btnGpuStop" onclick="stopGpuStress()">Stop</button>
+    </div>
+    <div class="stat">
+      <span>GPU Renderer: <strong id="gpuRenderer">-</strong></span>
+      <span>FPS: <strong id="gpuFps">0</strong></span>
+      <span>Avg / 1% Low: <strong id="gpuAvg">-</strong></span>
+      <span>Status: <strong id="gpuStatus">Idle</strong></span>
+    </div>
+    <canvas id="gpuCanvas" width="960" height="360" style="width:100%"></canvas>
+  </section>
+</main>
+<div id="screenOverlay" onclick="nextColor()"><div id="screenHint"></div></div>
+
+<script>
+const rawLang = "__DEFAULT_LANG__";
+const rawProfile = "__DEFAULT_PROFILE__";
+let lang = (rawLang === "vi") ? "vi" : "en";
+const isLaptop = (rawProfile === "laptop");
+
+const I18N = {
+  en: {
+    title: isLaptop ? "PC Health Check — Laptop Offline Hardware Suite" : "PC Health Check — Desktop Offline Hardware Suite",
+    t1: isLaptop ? "1. Screen & Hz" : "1. Monitor & Hz",
+    t2: "2. Keyboard & Chatter",
+    t3: "3. Camera & Mic",
+    t4: isLaptop ? "4. Touchpad / Mouse" : "4. Mouse & Scroll",
+    t5: "5. GPU Stress (WebGL2)",
+    gpuTitle: "GPU Shader Stress Test (WebGL2 — Cross-Vendor Stability & FPS)",
+    g15: "Start 15s GPU Stress", g60: "Start 60s Heavy Stress", gStop: "Stop",
+    scrTitle: "Dead Pixel, Backlight Bleed & Live Refresh Rate (Hz)",
+    res: "Resolution", hz: "Measured Refresh Rate",
+    scrDesc: "Click below to enter Fullscreen 7-color patterns (Black, White, Red, Green, Blue, 50% Gray, Gradient). Click or press any key to advance, ESC to exit.",
+    btnScr: "Start Fullscreen Display Test",
+    kbdTitle: "Full Keyboard Layout & Key Chatter (< 35ms) Detector",
+    lastK: "Last Key", hit: "Keys Tested", resetKb: "Reset Keyboard",
+    medTitle: "Camera Resolution & Microphone Waveform / Loopback",
+    btnCam: "Start Camera", btnMic: "Start Mic Waveform", btnRec: "Record 3s & Playback", btnStop: "Stop Camera / Mic",
+    padTitle: isLaptop ? "Touchpad & Mouse Tracking, Buttons & Two-Finger Scroll" : "Mouse Tracking, Left/Middle/Right Click & Wheel Scroll",
+    clearPad: "Clear Canvas",
+    hintSuffix: " — Click / Any key for next, ESC to exit"
+  },
+  vi: {
+    title: isLaptop ? "PC Health Check — Bo Test Ngoai Vi Laptop Offline" : "PC Health Check — Bo Test Ngoai Vi Desktop Offline",
+    t1: "1. Man Hinh & Hz",
+    t2: "2. Ban Phim & Chatter",
+    t3: "3. Webcam & Mic",
+    t4: isLaptop ? "4. Touchpad / Chuot" : "4. Chuot & Cuon",
+    t5: "5. GPU Stress (WebGL2)",
+    gpuTitle: "Test Tai Nang GPU Bang Shader (WebGL2 — Do On Dinh & FPS)",
+    g15: "Chay GPU Stress 15s", g60: "Chay GPU Stress 60s", gStop: "Dung lai",
+    scrTitle: "Test Diem Chet (Dead Pixel), Ho Sang & Tan So Quet Thuc (Hz)",
+    res: "Do phan giai", hz: "Tan so quet do duoc",
+    scrDesc: "Bam nut ben duoi de mo Fullscreen 7 mau (Den, Trang, Do, Xanh la, Xanh duong, Xam 50%, Gradient). Click hoac bam phim bat ky de doi mau, ESC de thoat.",
+    btnScr: "Bat dau Test Man Hinh Fullscreen",
+    kbdTitle: "Test Ban Phim Full Layout & Bat Loi Key Chatter (< 35ms)",
+    lastK: "Phim vua bam", hit: "So phim da nhan", resetKb: "Reset ban phim",
+    medTitle: "Test Camera (Do phan giai thuc) & Micro (Song am + Ghi phat lai)",
+    btnCam: "Mo Camera", btnMic: "Mo Micro + Song am", btnRec: "Ghi am 3s & Phat lai", btnStop: "Tat Cam / Mic",
+    padTitle: isLaptop ? "Test Touchpad / Chuot (Ve lien mach, Click, Cuon 2 ngon)" : "Test Chuot (Ve lien mach, Click Trai/Giua/Phai, Con lan)",
+    clearPad: "Xoa bang ve",
+    hintSuffix: " — Click / Phim bat ky de chuyen, ESC de thoat"
+  }
+};
+
+function applyLang(){
+  const t = I18N[lang];
+  document.documentElement.lang = lang;
+  document.getElementById('appTitle').textContent = t.title;
+  document.getElementById('tabScreen').textContent = t.t1;
+  document.getElementById('tabKbd').textContent = t.t2;
+  document.getElementById('tabMedia').textContent = t.t3;
+  document.getElementById('tabPad').textContent = t.t4;
+  document.getElementById('tabGpu').textContent = t.t5;
+  document.getElementById('gpuTitle').textContent = t.gpuTitle;
+  document.getElementById('btnGpu15').textContent = t.g15;
+  document.getElementById('btnGpu60').textContent = t.g60;
+  document.getElementById('btnGpuStop').textContent = t.gStop;
+  document.getElementById('scrTitle').textContent = t.scrTitle;
+  document.getElementById('lblRes').textContent = t.res;
+  document.getElementById('lblHz').textContent = t.hz;
+  document.getElementById('scrDesc').textContent = t.scrDesc;
+  document.getElementById('btnStartScr').textContent = t.btnScr;
+  document.getElementById('kbdTitle').textContent = t.kbdTitle;
+  document.getElementById('lblLastKey').textContent = t.lastK;
+  document.getElementById('lblHit').textContent = t.hit;
+  document.getElementById('btnResetKb').textContent = t.resetKb;
+  document.getElementById('medTitle').textContent = t.medTitle;
+  document.getElementById('btnCam').textContent = t.btnCam;
+  document.getElementById('btnMic').textContent = t.btnMic;
+  document.getElementById('btnRec').textContent = t.btnRec;
+  document.getElementById('btnStop').textContent = t.btnStop;
+  document.getElementById('padTitle').textContent = t.padTitle;
+  document.getElementById('btnClearPad').textContent = t.clearPad;
+  document.getElementById('langBtn').textContent = lang === 'en' ? 'Lang: EN' : 'Ngon ngu: VI';
+}
+function toggleLang(){ lang = (lang === 'en') ? 'vi' : 'en'; applyLang(); }
+applyLang();
+
+function showTab(id, btn){
+  document.querySelectorAll('.panel').forEach(p=>p.classList.remove('show'));
+  document.getElementById(id).classList.add('show');
+  document.querySelectorAll('.tab').forEach(b=>{b.classList.remove('active');b.classList.add('sec')});
+  btn.classList.add('active'); btn.classList.remove('sec');
+}
+
+document.getElementById('resInfo').textContent = screen.width + 'x' + screen.height;
+document.getElementById('dprInfo').textContent = window.devicePixelRatio + 'x';
+let frames=0, startT=performance.now();
+function measureHz(now){
+  if(document.getElementById('screen').classList.contains('show')){
+    frames++;
+    if(now - startT >= 1000){
+      const hz = Math.round(frames * 1000 / (now - startT));
+      document.getElementById('hzInfo').textContent = hz + ' Hz';
+      frames = 0; startT = now;
+    }
+  } else {
+    frames = 0; startT = now;
+  }
+  requestAnimationFrame(measureHz);
+}
+requestAnimationFrame(measureHz);
+
+const colors=[
+  {bg:'#000000',en:'1/7 BLACK (Backlight Bleed / Stuck Pixels)',vi:'1/7 DEN (Kiem tra Ho sang / Diem sang chet)'},
+  {bg:'#ffffff',en:'2/7 WHITE (Uniformity / Dead Pixels / Tint)',vi:'2/7 TRANG (Kiem tra Deu mau / Diem toi)'},
+  {bg:'#ff0000',en:'3/7 RED (Red Sub-pixels)',vi:'3/7 DO (Sub-pixel Do)'},
+  {bg:'#00ff00',en:'4/7 GREEN (Green Sub-pixels)',vi:'4/7 XANH LA (Sub-pixel Xanh la)'},
+  {bg:'#0000ff',en:'5/7 BLUE (Blue Sub-pixels)',vi:'5/7 XANH DUONG (Sub-pixel Xanh duong)'},
+  {bg:'#808080',en:'6/7 50% GRAY (Burn-in / Banding)',vi:'6/7 XAM 50% (Burn-in / Soc man)'},
+  {bg:'linear-gradient(90deg,#000,#fff)',en:'7/7 GRADIENT (Grayscale Smoothness)',vi:'7/7 GRADIENT (Do chuyen mau)'}
+];
+let cIdx=0;
+function startScreenTest(){
+  cIdx=0;
+  const ov=document.getElementById('screenOverlay');
+  ov.style.display='flex';
+  applyColor();
+  if(ov.requestFullscreen) ov.requestFullscreen().catch(()=>{});
+}
+function applyColor(){
+  const ov=document.getElementById('screenOverlay');
+  ov.style.background=colors[cIdx].bg;
+  const label = lang === 'vi' ? colors[cIdx].vi : colors[cIdx].en;
+  document.getElementById('screenHint').textContent = label + I18N[lang].hintSuffix;
+}
+function nextColor(){
+  cIdx++;
+  if(cIdx>=colors.length){ stopScreenTest(); return; }
+  applyColor();
+}
+function stopScreenTest(){
+  document.getElementById('screenOverlay').style.display='none';
+  if(document.fullscreenElement) document.exitFullscreen().catch(()=>{});
+}
+
+const rows=[
+  [['Escape','ESC'],['F1','F1'],['F2','F2'],['F3','F3'],['F4','F4'],['F5','F5'],['F6','F6'],['F7','F7'],['F8','F8'],['F9','F9'],['F10','F10'],['F11','F11'],['F12','F12'],['Delete','DEL']],
+  [['Backquote','`'],['Digit1','1'],['Digit2','2'],['Digit3','3'],['Digit4','4'],['Digit5','5'],['Digit6','6'],['Digit7','7'],['Digit8','8'],['Digit9','9'],['Digit0','0'],['Minus','-'],['Equal','='],['Backspace','BKSP','w2']],
+  [['Tab','TAB','w2'],['KeyQ','Q'],['KeyW','W'],['KeyE','E'],['KeyR','R'],['KeyT','T'],['KeyY','Y'],['KeyU','U'],['KeyI','I'],['KeyO','O'],['KeyP','P'],['BracketLeft','['],['BracketRight',']'],['Backslash','\\']],
+  [['CapsLock','CAPS','w2'],['KeyA','A'],['KeyS','S'],['KeyD','D'],['KeyF','F'],['KeyG','G'],['KeyH','H'],['KeyJ','J'],['KeyK','K'],['KeyL','L'],['Semicolon',';'],['Quote',"'"],['Enter','ENTER','w2']],
+  [['ShiftLeft','L-SHIFT','w3'],['KeyZ','Z'],['KeyX','X'],['KeyC','C'],['KeyV','V'],['KeyB','B'],['KeyN','N'],['KeyM','M'],['Comma',','],['Period','.'],['Slash','/'],['ShiftRight','R-SHIFT','w3']],
+  [['ControlLeft','L-CTRL','w2'],['MetaLeft','WIN/CMD','w2'],['AltLeft','L-ALT','w2'],['Space','SPACE','space'],['AltRight','R-ALT','w2'],['ControlRight','R-CTRL','w2'],['ArrowLeft','←'],['ArrowUp','↑'],['ArrowDown','↓'],['ArrowRight','→']]
+];
+const kbWrap=document.getElementById('kbWrap');
+const keyEls={}, lastDown={};
+let hitSet=new Set(), chatters=0;
+rows.forEach(r=>{
+  const div=document.createElement('div'); div.className='kb-row';
+  r.forEach(([code,label,cls])=>{
+    const el=document.createElement('div'); el.className='key '+(cls||''); el.textContent=label;
+    div.appendChild(el); keyEls[code]=el;
+  });
+  kbWrap.appendChild(div);
+});
+function resetKb(){
+  hitSet.clear(); chatters=0;
+  Object.values(keyEls).forEach(el=>el.classList.remove('hit','down','chatter'));
+  document.getElementById('hitCount').textContent='0';
+  document.getElementById('chatterCount').textContent='0';
+}
+window.addEventListener('keydown', e=>{
+  if(document.getElementById('screenOverlay').style.display==='flex'){
+    if(e.code==='Escape') stopScreenTest(); else nextColor();
+    return;
+  }
+  if(!document.getElementById('kbd').classList.contains('show')) return;
+  e.preventDefault();
+  if(e.repeat) return;
+  const now=performance.now();
+  const prev=lastDown[e.code]||0;
+  const diff=now-prev;
+  lastDown[e.code]=now;
+  document.getElementById('lastKey').textContent = e.code + (prev?` (${Math.round(diff)}ms)`:'');
+  hitSet.add(e.code);
+  document.getElementById('hitCount').textContent = hitSet.size;
+  const el=keyEls[e.code];
+  if(el){
+    el.classList.add('hit','down');
+    if(prev && diff < 35){ chatters++; el.classList.add('chatter'); document.getElementById('chatterCount').textContent=chatters; }
+  }
+});
+window.addEventListener('keyup', e=>{ const el=keyEls[e.code]; if(el) el.classList.remove('down'); });
+
+let camStream=null, micStream=null, audioCtx=null, animId=null;
+async function startCam(){
+  try{
+    if(camStream){ camStream.getTracks().forEach(t=>t.stop()); camStream=null; }
+    camStream = await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1920},height:{ideal:1080}}});
+    const v=document.getElementById('camVideo'); v.srcObject=camStream;
+    v.onloadedmetadata=()=>{ document.getElementById('camInfo').textContent = `Camera OK: ${v.videoWidth}x${v.videoHeight}`; };
+  }catch(err){ document.getElementById('camInfo').textContent='Camera error: '+err.message; }
+}
+async function startMic(){
+  try{
+    if(micStream){ micStream.getTracks().forEach(t=>t.stop()); micStream=null; }
+    if(animId){ cancelAnimationFrame(animId); animId=null; }
+    if(audioCtx){ audioCtx.close().catch(()=>{}); audioCtx=null; }
+    micStream = await navigator.mediaDevices.getUserMedia({audio:true});
+    document.getElementById('micInfo').textContent = lang==='vi' ? 'Micro OK — Hay noi thu' : 'Microphone OK — Speak to test';
+    audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+    const src=audioCtx.createMediaStreamSource(micStream);
+    const an=audioCtx.createAnalyser(); an.fftSize=256; src.connect(an);
+    const data=new Uint8Array(an.frequencyBinCount);
+    const cv=document.getElementById('micCanvas'), g=cv.getContext('2d');
+    function draw(){
+      animId=requestAnimationFrame(draw);
+      an.getByteTimeDomainData(data);
+      g.fillStyle='#020617'; g.fillRect(0,0,cv.width,cv.height);
+      g.strokeStyle='#38bdf8'; g.lineWidth=2; g.beginPath();
+      data.forEach((v,i)=>{ const x=i*(cv.width/data.length), y=(v/255)*cv.height; i?g.lineTo(x,y):g.moveTo(x,y); });
+      g.stroke();
+    }
+    draw();
+  }catch(err){ document.getElementById('micInfo').textContent='Mic error: '+err.message; }
+}
+async function recordMic(){
+  if(!micStream) await startMic();
+  if(!micStream || !window.MediaRecorder) return;
+  const chunks=[]; const rec=new MediaRecorder(micStream);
+  rec.ondataavailable=e=>chunks.push(e.data);
+  rec.onstop=()=>{ const url=URL.createObjectURL(new Blob(chunks)); const a=document.getElementById('micPlay'); a.src=url; a.play().catch(()=>{}); document.getElementById('micInfo').textContent = lang==='vi' ? 'Da ghi xong — dang phat lai' : 'Recorded — playing back'; };
+  rec.start(); document.getElementById('micInfo').textContent = lang==='vi' ? 'Dang ghi am 3 giay...' : 'Recording 3 seconds...';
+  setTimeout(()=>rec.stop(), 3000);
+}
+function stopMedia(){
+  if(camStream) camStream.getTracks().forEach(t=>t.stop());
+  if(micStream) micStream.getTracks().forEach(t=>t.stop());
+  if(animId) cancelAnimationFrame(animId);
+  if(audioCtx) audioCtx.close().catch(()=>{});
+  camStream=micStream=audioCtx=animId=null;
+}
+
+const pc=document.getElementById('padCanvas'), pg=pc.getContext('2d');
+let drawing=false, cL=0, cR=0, cM=0, wX=0, wY=0;
+function clearPad(){ pg.clearRect(0,0,pc.width,pc.height); }
+pc.addEventListener('contextmenu', e=>e.preventDefault());
+pc.addEventListener('pointerdown', e=>{
+  if(e.button===0) document.getElementById('cLeft').textContent=++cL;
+  if(e.button===1) document.getElementById('cMid').textContent=++cM;
+  if(e.button===2) document.getElementById('cRight').textContent=++cR;
+  drawing=true; pg.beginPath();
+  const r=pc.getBoundingClientRect(); pg.moveTo((e.clientX-r.left)*(pc.width/r.width),(e.clientY-r.top)*(pc.height/r.height));
+});
+pc.addEventListener('pointermove', e=>{
+  if(!drawing) return;
+  const r=pc.getBoundingClientRect();
+  pg.strokeStyle='#4ade80'; pg.lineWidth=3;
+  pg.lineTo((e.clientX-r.left)*(pc.width/r.width),(e.clientY-r.top)*(pc.height/r.height));
+  pg.stroke();
+});
+window.addEventListener('pointerup', ()=>drawing=false);
+pc.addEventListener('wheel', e=>{
+  e.preventDefault(); wX+=Math.round(e.deltaX); wY+=Math.round(e.deltaY);
+  document.getElementById('cWheel').textContent=`${wX} / ${wY}`;
+},{passive:false});
+
+// 5. WebGL2 Heavy Fragment Shader GPU Stress Test
+let gpuAnim=null, gpuGl=null, gpuEnd=0, gpuFrameTimes=[];
+function initGpuGl(){
+  if(gpuGl) return gpuGl;
+  const cv=document.getElementById('gpuCanvas');
+  const gl=cv.getContext('webgl2')||cv.getContext('webgl');
+  if(!gl){ document.getElementById('gpuStatus').textContent='WebGL unavailable'; return null; }
+  const dbg=gl.getExtension('WEBGL_debug_renderer_info');
+  document.getElementById('gpuRenderer').textContent = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+  cv.addEventListener('webglcontextlost', e=>{ e.preventDefault(); stopGpuStress(); document.getElementById('gpuStatus').textContent='CONTEXT LOST (Driver Reset!)'; });
+  const vs=gl.createShader(gl.VERTEX_SHADER);
+  gl.shaderSource(vs,'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}');
+  gl.compileShader(vs);
+  const fs=gl.createShader(gl.FRAGMENT_SHADER);
+  gl.shaderSource(fs,`precision highp float;uniform float u_t;uniform vec2 u_r;
+    void main(){vec2 uv=(gl_FragCoord.xy-0.5*u_r)/u_r.y;vec3 col=vec3(0.);
+      for(int i=0;i<64;i++){float fi=float(i);vec2 q=uv*mat2(cos(u_t*.3+fi*.07),-sin(u_t*.3+fi*.07),sin(u_t*.3+fi*.07),cos(u_t*.3+fi*.07));
+        float d=length(fract(q*2.2)-0.5);col+=0.014/abs(d-0.28+0.12*sin(u_t*2.+fi))*vec3(0.5+0.5*sin(fi*.2),0.5+0.5*cos(fi*.3),0.8);}
+      gl_FragColor=vec4(col*0.18,1.);}`);
+  gl.compileShader(fs);
+  const prog=gl.createProgram(); gl.attachShader(prog,vs); gl.attachShader(prog,fs); gl.linkProgram(prog); gl.useProgram(prog);
+  const buf=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+  const loc=gl.getAttribLocation(prog,'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+  gl._uT=gl.getUniformLocation(prog,'u_t'); gl._uR=gl.getUniformLocation(prog,'u_r');
+  gpuGl=gl; return gl;
+}
+function startGpuStress(secs){
+  stopGpuStress();
+  const gl=initGpuGl(); if(!gl) return;
+  const cv=document.getElementById('gpuCanvas');
+  const t0=performance.now(); gpuEnd=t0+secs*1000; gpuFrameTimes=[]; let last=t0;
+  document.getElementById('gpuStatus').textContent=`Running (${secs}s)...`;
+  function tick(now){
+    if(now>=gpuEnd){ stopGpuStress(true); return; }
+    const dt=now-last; last=now; if(dt>0) gpuFrameTimes.push(dt);
+    gl.viewport(0,0,cv.width,cv.height);
+    gl.uniform1f(gl._uT,(now-t0)/1000); gl.uniform2f(gl._uR,cv.width,cv.height);
+    gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+    if(gpuFrameTimes.length%15===0){
+      const fps=Math.round(1000/(dt||16));
+      document.getElementById('gpuFps').textContent=fps;
+      const rem=Math.ceil((gpuEnd-now)/1000);
+      document.getElementById('gpuStatus').textContent=`Running (${rem}s left)`;
+    }
+    gpuAnim=requestAnimationFrame(tick);
+  }
+  gpuAnim=requestAnimationFrame(tick);
+}
+function stopGpuStress(completed){
+  if(gpuAnim){ cancelAnimationFrame(gpuAnim); gpuAnim=null; }
+  if(gpuFrameTimes.length>5){
+    const sorted=[...gpuFrameTimes].sort((a,b)=>b-a);
+    const avgMs=gpuFrameTimes.reduce((a,b)=>a+b,0)/gpuFrameTimes.length;
+    const p1Ms=sorted[Math.floor(sorted.length*0.01)]||sorted[0];
+    document.getElementById('gpuAvg').textContent=`${Math.round(1000/avgMs)} / ${Math.round(1000/p1Ms)} FPS`;
+    document.getElementById('gpuStatus').textContent=completed?'Completed — Stable':'Stopped';
+  }
+}
+if(location.hash==='#gpu') showTab('gpu',document.getElementById('tabGpu'));
+</script>
+</body>
+</html>

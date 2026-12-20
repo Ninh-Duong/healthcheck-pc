@@ -1,0 +1,8 @@
+/target
+/reports/
+**/*.rs.bk
+healthcheck-*.html
+healthcheck-*.json
+.DS_Store
+Thumbs.db
+!/HealthCheck-PC.exe
