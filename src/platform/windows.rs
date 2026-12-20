@@ -177,9 +177,9 @@ fn infer_channel_mode(sticks: &[RamStick]) -> String {
     for s in sticks {
         let lo = s.slot.to_ascii_lowercase();
         let ch = lo.find("channel").and_then(|i| lo[i + 7..].trim_start_matches([' ', '_', '-']).chars().next()).filter(|c| ('a'..='h').contains(c))
-            .or_else(|| lo.split(|c: char| !c.is_ascii_alphanumeric()).find_map(|tok| {
-                let b = tok.strip_prefix("dimm").unwrap_or(tok).as_bytes();
-                (b.len() == 2 && (b'a'..=b'h').contains(&b[0]) && b[1].is_ascii_digit()).then_some(b[0] as char)
+            .or_else(|| lo.split(|c: char| !c.is_ascii_alphanumeric()).find_map(|tok| match tok.strip_prefix("dimm").unwrap_or(tok).as_bytes() {
+                [c @ b'a'..=b'h', d] if d.is_ascii_digit() => Some(*c as char),
+                _ => None,
             }));
         if let Some(c) = ch { if !chs.contains(&c) { chs.push(c); } }
     }
@@ -388,5 +388,10 @@ mod tests {
         let mut disks = vec![StorageDisk { model: "Samsung PM9A1".into(), smart_status: "Healthy".into(), source: "Windows Storage".into(), ..Default::default() }];
         merge_smartctl_disks(&mut disks, vec![StorageDisk { model: "Samsung PM9A1 512GB".into(), tbw_tb: Some(18.5), media_errors: Some(0), smart_status: "Healthy (Verified)".into(), source: "smartctl".into(), ..Default::default() }]);
         assert_eq!((disks.len(), disks[0].tbw_tb, &disks[0].source[..]), (1, Some(18.5), "Windows Storage+smartctl"));
+        // Regression: HP/OEM slot names with trailing parens or bare "DIMM" must never panic.
+        let hp = vec![super::RamStick { slot: "Bottom-Slot 1(left)".into(), ..Default::default() }, super::RamStick { slot: "Bottom-Slot 2(right)".into(), ..Default::default() }];
+        assert_eq!(super::infer_channel_mode(&hp), "Dual-Channel");
+        let bare = vec![super::RamStick { slot: "DIMM 0".into(), ..Default::default() }, super::RamStick { slot: "".into(), ..Default::default() }];
+        assert_eq!(super::infer_channel_mode(&bare), "Dual-Channel");
     }
 }

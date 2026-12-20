@@ -159,7 +159,13 @@ fn main() {
     if !opts.skip_setup {
         bootstrap::run_startup_loading_screen(&out_dir, opts.lang);
     }
-    ui::run_interactive_menu(opts.profile, opts.lang, &out_dir);
+    if std::panic::catch_unwind(|| ui::run_interactive_menu(opts.profile, opts.lang, &out_dir)).is_err() {
+        let _ = crossterm::terminal::disable_raw_mode();
+        eprintln!("\n[!] Unexpected error occurred. Press [Enter] to exit...");
+        let mut s = String::new();
+        let _ = std::io::stdin().read_line(&mut s);
+        process::exit(1);
+    }
 }
 
 fn print_help(lang: Lang) {
