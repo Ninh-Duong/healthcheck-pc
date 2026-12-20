@@ -26,8 +26,8 @@ Standard OS settings hide early hardware failures until a sudden crash or data l
 
 ### Windows — Clone & Double-Click
 ```powershell
-git clone https://github.com/Ninh-Duong/healcheck-pc.git
-cd healcheck-pc
+git clone https://github.com/Ninh-Duong/healthcheck-pc.git
+cd healthcheck-pc
 ```
 Double-click **`HealthCheck-PC.exe`** right in the repository root (compiled with static CRT — **zero Visual C++ DLLs required**):
 1. Accepts or skips the Windows **UAC Administrator** prompt.
